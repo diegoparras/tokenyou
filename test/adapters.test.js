@@ -33,7 +33,8 @@ const text = (name) =>
   readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8');
 
 const { parseUsage: chatgptUsage } = await import('../src/adapters/chatgpt.js');
-const { parseUsage: geminiUsage, rpcError: geminiRpcError } = await import('../src/adapters/gemini.js');
+const { parseUsage: geminiUsage, rpcError: geminiRpcError, errorFromRpc: geminiErrorFromRpc } =
+  await import('../src/adapters/gemini.js');
 const { parseLimits } = await import('../src/adapters/perplexity.js');
 const { parseCard, customerIdFrom } = await import('../src/adapters/copilot.js');
 const { parseComputePoints, parseBilling } = await import('../src/adapters/abacus.js');
@@ -145,6 +146,16 @@ test('gemini: un rechazo del RPC no se confunde con un fallo de parseo', () => {
   assert.equal(err?.status, 7); // gRPC PERMISSION_DENIED
   assert.equal(err?.code, 1007);
   assert.match(err?.message ?? '', /permission/i);
+});
+
+test('gemini: un permiso denegado no se reporta como plan sin datos', () => {
+  // El plan gratuito si publica su uso, asi que culpar al plan seria mentir:
+  // es esa cuenta la que no tiene acceso.
+  const e = geminiErrorFromRpc(text('gemini-permission-denied'));
+  assert.equal(e?.name, 'ForbiddenError');
+  assert.match(e?.message ?? '', /permission/i);
+  assert.equal(geminiErrorFromRpc(text('gemini-usage-credits')), null);
+  assert.equal(geminiErrorFromRpc(text('gemini-usage')), null);
 });
 
 test('gemini: una respuesta con datos no reporta error de RPC', () => {

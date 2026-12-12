@@ -59,15 +59,7 @@ export const gemini = {
 
     const windows = parseUsage(raw);
     if (!windows.length) {
-      const err = rpcError(raw);
-      // 16 = UNAUTHENTICATED: la sesion no sirve. 7 = PERMISSION_DENIED: la
-      // cuenta esta bien pero no expone su uso (Workspace sin Gemini habilitado,
-      // o una cuenta sin cuota propia que consultar).
-      if (err?.status === 16) throw new AuthError(err.message);
-      if (err?.status === 7) {
-        throw Object.assign(new Error(err.message), { name: 'UnsupportedPlanError' });
-      }
-      throw Object.assign(new Error(err?.message ?? 'no meters'), { name: 'ParseError' });
+      throw errorFromRpc(raw) ?? Object.assign(new Error('no meters'), { name: 'ParseError' });
     }
 
     return { platformId: 'gemini', ok: true, meters: windows, fetchedAt: Date.now() };
@@ -142,4 +134,24 @@ export function rpcError(raw) {
   if (!status && code === null) return null;
   const message = typeof info?.[2] === 'string' ? info[2] : `gRPC ${status}`;
   return { status, code, message };
+}
+
+/**
+ * Traduce un rechazo del RPC al error que corresponde, o null si la respuesta
+ * no fue un rechazo. Separado de `fetchSnapshot` para poder testear el mapeo.
+ *
+ * El plan gratuito publica su uso sin problema (verificado el 2026-12-12 en una
+ * cuenta con solo Hydrogen disponible), asi que un PERMISSION_DENIED no es "tu
+ * plan no da datos": es esa cuenta en particular la que no tiene acceso.
+ * @param {string} raw
+ * @returns {Error|null}
+ */
+export function errorFromRpc(raw) {
+  const err = rpcError(raw);
+  if (!err) return null;
+  if (err.status === 16) return new AuthError(err.message); // UNAUTHENTICATED
+  if (err.status === 7) {
+    return Object.assign(new Error(err.message), { name: 'ForbiddenError' }); // PERMISSION_DENIED
+  }
+  return Object.assign(new Error(err.message), { name: 'ParseError' });
 }

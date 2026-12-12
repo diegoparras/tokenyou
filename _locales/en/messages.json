@@ -13,6 +13,7 @@
   "forecastReaches": { "message": "reaches $PCT$%", "placeholders": { "pct": { "content": "$1" } } },
   "loggedOut": { "message": "Sign in to $PLATFORM$ in this browser to see your usage.", "placeholders": { "platform": { "content": "$1" } } },
   "fetchError": { "message": "Couldn't read usage. The platform may have changed its API." },
+  "errForbidden": { "message": "Your $PLATFORM$ account doesn't have access to usage data.", "placeholders": { "platform": { "content": "$1" } } },
   "errNetwork": { "message": "Couldn't reach $PLATFORM$. Check your connection.", "placeholders": { "platform": { "content": "$1" } } },
   "errHttp": { "message": "$PLATFORM$ answered with an error. Try again in a moment.", "placeholders": { "platform": { "content": "$1" } } },
   "planNoUsage": { "message": "Your $PLATFORM$ plan doesn't publish usage data.", "placeholders": { "platform": { "content": "$1" } } },

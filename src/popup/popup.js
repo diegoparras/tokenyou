@@ -256,6 +256,7 @@ function card(adapter, snap, ctx) {
     // en realidad era la red o un error del servidor.
     const notice = snap.error === 'auth' ? t('loggedOut', [adapter.name])
       : snap.error === 'unsupported' ? t('planNoUsage', [adapter.name])
+        : snap.error === 'forbidden' ? t('errForbidden', [adapter.name])
         : snap.error === 'network' ? t('errNetwork', [adapter.name])
           : snap.error === 'http' ? t('errHttp', [adapter.name])
             : t('fetchError');

@@ -101,6 +101,7 @@ async function refreshOne(adapter) {
       ok: false,
       error: name === 'AuthError' ? 'auth'
         : name === 'UnsupportedPlanError' ? 'unsupported'
+        : name === 'ForbiddenError' ? 'forbidden'
         : name === 'HttpError' ? 'http'
         : name === 'ParseError' ? 'parse'
         : 'network',
