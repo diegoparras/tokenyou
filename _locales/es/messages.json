@@ -13,6 +13,8 @@
   "forecastReaches": { "message": "llegás al $PCT$%", "placeholders": { "pct": { "content": "$1" } } },
   "loggedOut": { "message": "Iniciá sesión en $PLATFORM$ en este navegador para ver tu uso.", "placeholders": { "platform": { "content": "$1" } } },
   "fetchError": { "message": "No se pudo leer el uso. Puede que la plataforma haya cambiado su API." },
+  "errNetwork": { "message": "No se pudo conectar con $PLATFORM$. Revisá tu conexión.", "placeholders": { "platform": { "content": "$1" } } },
+  "errHttp": { "message": "$PLATFORM$ respondió con un error. Probá de nuevo en un rato.", "placeholders": { "platform": { "content": "$1" } } },
   "planNoUsage": { "message": "Tu plan de $PLATFORM$ no publica datos de uso.", "placeholders": { "platform": { "content": "$1" } } },
   "meterSession": { "message": "Sesión (5 h)" },
   "meterWeekAll": { "message": "Semana · todos los modelos" },

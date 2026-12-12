@@ -74,8 +74,35 @@ export function parseUsage(usage) {
   };
 }
 
+/**
+ * Nombres comerciales de los planes. OpenAI manda el identificador crudo y
+ * algunos no se arreglan capitalizando: `prolite` (Pro Lite, US$100/mes desde
+ * 2026) salia como "Prolite".
+ * @type {Record<string, string>}
+ */
+const PLAN_NAMES = {
+  free: 'Free',
+  plus: 'Plus',
+  pro: 'Pro',
+  prolite: 'Pro Lite',
+  pro_lite: 'Pro Lite',
+  go: 'Go',
+  team: 'Team',
+  business: 'Business',
+  enterprise: 'Enterprise',
+  edu: 'Edu',
+};
+
 /** @param {string=} plan */
 function prettyPlan(plan) {
   if (!plan || typeof plan !== 'string') return undefined;
-  return plan.charAt(0).toUpperCase() + plan.slice(1);
+  const key = plan.trim().toLowerCase();
+  if (!key) return undefined;
+  if (PLAN_NAMES[key]) return PLAN_NAMES[key];
+  // Uno que no conocemos: al menos que se lea como nombre, no como identificador.
+  return key
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
 }

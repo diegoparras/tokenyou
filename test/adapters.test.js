@@ -33,7 +33,7 @@ const text = (name) =>
   readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8');
 
 const { parseUsage: chatgptUsage } = await import('../src/adapters/chatgpt.js');
-const { parseUsage: geminiUsage } = await import('../src/adapters/gemini.js');
+const { parseUsage: geminiUsage, rpcError: geminiRpcError } = await import('../src/adapters/gemini.js');
 const { parseLimits } = await import('../src/adapters/perplexity.js');
 const { parseCard, customerIdFrom } = await import('../src/adapters/copilot.js');
 const { parseComputePoints, parseBilling } = await import('../src/adapters/abacus.js');
@@ -83,6 +83,20 @@ test('chatgpt: sin porcentaje en ninguna ventana es un fallo de parseo', () => {
   throwsParse(() => chatgptUsage(null));
 });
 
+test('chatgpt: los planes conocidos usan su nombre comercial', () => {
+  const base = json('chatgpt-usage-plus');
+  const named = (/** @type {string} */ p) => chatgptUsage({ ...base, plan_type: p }).plan;
+  // OpenAI sumo Pro Lite (US$100/mes) y el identificador llega sin separador:
+  // capitalizar a secas daba "Prolite".
+  assert.equal(named('prolite'), 'Pro Lite');
+  assert.equal(named('pro_lite'), 'Pro Lite');
+  assert.equal(named('pro'), 'Pro');
+  assert.equal(named('free'), 'Free');
+  // Un plan que no conocemos sigue saliendo legible, no crudo.
+  assert.equal(named('team_premium'), 'Team Premium');
+  assert.equal(named(''), undefined);
+});
+
 // ─────────────────────────── Gemini ───────────────────────────
 
 test('gemini: lee las dos ventanas de la respuesta batchexecute', () => {
@@ -91,6 +105,52 @@ test('gemini: lee las dos ventanas de la respuesta batchexecute', () => {
   assert.equal(meters[0].usedPct, 33);
   assert.equal(meters[1].usedPct, 7);
   assert.equal(meters[0].resetsAt, 1762000000 * 1000);
+});
+
+test('gemini: la respuesta con créditos (7 campos) se sigue leyendo', () => {
+  // Captura del 2026-12-12: Gemini 4 paso a un pool de creditos y cada ventana
+  // ahora trae restante y total ademas de la fraccion (antes eran 4 campos).
+  const meters = geminiUsage(text('gemini-usage-credits'));
+  const by = Object.fromEntries(meters.map((m) => [m.id, m]));
+  assert.deepEqual(Object.keys(by).sort(), ['session', 'weekly']);
+  assert.equal(by.session.usedPct, 0);
+  assert.equal(by.weekly.usedPct, 2);
+  assert.equal(by.weekly.resetsAt, 1797373183000);
+});
+
+test('gemini: el orden de las ventanas no importa', () => {
+  // El RPC las devuelve en orden distinto entre llamadas seguidas.
+  const win = {
+    session: [12000, 0, 1, [[1797049183, 0]], null, null, 12000],
+    weekly: [235936, 0.02473252, 2, [[1797373183, 0]], null, null, 241920],
+  };
+  const raw = (/** @type {any[][]} */ list) =>
+    JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify([6, list, false])]]);
+  const a = geminiUsage(raw([win.session, win.weekly]));
+  const b = geminiUsage(raw([win.weekly, win.session]));
+  assert.deepEqual(
+    Object.fromEntries(a.map((m) => [m.id, m.usedPct])),
+    Object.fromEntries(b.map((m) => [m.id, m.usedPct])),
+  );
+  assert.equal(a.find((m) => m.id === 'weekly')?.usedPct, 2);
+});
+
+test('gemini: un rechazo del RPC no se confunde con un fallo de parseo', () => {
+  // Boq contesta HTTP 200 con la fila de wrb.fr presente pero el payload en
+  // null y el error aparte: el parser veia una lista vacia y lo reportaba como
+  // "la plataforma cambio su API" cuando en realidad la cuenta no tiene permiso.
+  const raw = text('gemini-permission-denied');
+  assert.deepEqual(geminiUsage(raw), []);
+  const err = geminiRpcError(raw);
+  assert.equal(err?.status, 7); // gRPC PERMISSION_DENIED
+  assert.equal(err?.code, 1007);
+  assert.match(err?.message ?? '', /permission/i);
+});
+
+test('gemini: una respuesta con datos no reporta error de RPC', () => {
+  assert.equal(geminiRpcError(text('gemini-usage-credits')), null);
+  assert.equal(geminiRpcError(text('gemini-usage')), null);
+  assert.equal(geminiRpcError('basura sin la línea del RPC'), null);
 });
 
 test('gemini: la fracción 0..1 se convierte en porcentaje acotado', () => {

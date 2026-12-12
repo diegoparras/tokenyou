@@ -252,9 +252,13 @@ function card(adapter, snap, ctx) {
   // ---- cuerpo ----
   if (!snap) { art.append(el('p', 'notice', '…')); return art; }
   if (!snap.ok) {
+    // Distinguir las causas: "cambió la API" mandaba al lugar equivocado cuando
+    // en realidad era la red o un error del servidor.
     const notice = snap.error === 'auth' ? t('loggedOut', [adapter.name])
       : snap.error === 'unsupported' ? t('planNoUsage', [adapter.name])
-        : t('fetchError');
+        : snap.error === 'network' ? t('errNetwork', [adapter.name])
+          : snap.error === 'http' ? t('errHttp', [adapter.name])
+            : t('fetchError');
     art.append(el('p', 'notice', notice));
     return art;
   }

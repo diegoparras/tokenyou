@@ -13,8 +13,14 @@ const t = (/** @type {string} */ key, /** @type {string|undefined} */ arg = unde
  * es el mismo patrón "leer solo el endpoint de cuota" que el resto de plataformas.
  *
  * Respuesta: payload[1] = [ventana, ...], cada una
- *   [valor, fracciónUso(0..1), tipoVentana, [[resetSeg, resetNanos]]]
- * tipoVentana 1 = actual (~5 h), 2 = semanal.
+ *   [restante, fracciónUso(0..1), tipoVentana, [[resetSeg, resetNanos]], , , total]
+ * tipoVentana 1 = actual (~5 h), 2 = semanal. El orden de las dos ventanas
+ * cambia entre llamadas, así que se identifican por tipo y nunca por posición.
+ *
+ * Desde Gemini 4 (dic 2026) el restante y el total llegan en créditos y cada
+ * modelo (Hydrogen, Neon, Argon, Carbon) descuenta distinto; antes la ventana
+ * traía solo 4 campos. La fracción sigue en la misma posición, por eso el
+ * cambio no rompió la lectura.
  */
 export const gemini = {
   id: 'gemini',
@@ -52,7 +58,17 @@ export const gemini = {
     });
 
     const windows = parseUsage(raw);
-    if (!windows.length) throw Object.assign(new Error('no meters'), { name: 'ParseError' });
+    if (!windows.length) {
+      const err = rpcError(raw);
+      // 16 = UNAUTHENTICATED: la sesion no sirve. 7 = PERMISSION_DENIED: la
+      // cuenta esta bien pero no expone su uso (Workspace sin Gemini habilitado,
+      // o una cuenta sin cuota propia que consultar).
+      if (err?.status === 16) throw new AuthError(err.message);
+      if (err?.status === 7) {
+        throw Object.assign(new Error(err.message), { name: 'UnsupportedPlanError' });
+      }
+      throw Object.assign(new Error(err?.message ?? 'no meters'), { name: 'ParseError' });
+    }
 
     return { platformId: 'gemini', ok: true, meters: windows, fetchedAt: Date.now() };
   },
@@ -64,13 +80,11 @@ export const gemini = {
  * @returns {import('../lib/quota.js').Meter[]}
  */
 export function parseUsage(raw) {
-  const line = raw.split('\n').find((l) => l.includes('"wrb.fr"') && l.includes('jSf9Qc'));
-  if (!line) return [];
+  const row = rpcRow(raw);
   let payload;
   try {
-    const envelope = /** @type {any[]} */ (JSON.parse(line));
-    const inner = envelope.find((row) => row[0] === 'wrb.fr')?.[2];
-    payload = inner ? JSON.parse(inner) : null;
+    const inner = row?.[2];
+    payload = typeof inner === 'string' ? JSON.parse(inner) : null;
   } catch {
     return [];
   }
@@ -91,4 +105,41 @@ export function parseUsage(raw) {
     });
   }
   return meters;
+}
+
+/**
+ * La fila `wrb.fr` del RPC, o null si la respuesta no la trae.
+ * @param {string} raw
+ * @returns {any[]|null}
+ */
+function rpcRow(raw) {
+  const line = raw.split('\n').find((l) => l.includes('"wrb.fr"') && l.includes('jSf9Qc'));
+  if (!line) return null;
+  try {
+    const envelope = /** @type {any[]} */ (JSON.parse(line));
+    return envelope.find((row) => Array.isArray(row) && row[0] === 'wrb.fr') ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Boq contesta HTTP 200 aun cuando rechaza el RPC: deja el payload de datos en
+ * null y pone el motivo mas adelante en la misma fila, con el status gRPC al
+ * frente. Sin esto, un rechazo se veia igual que una respuesta ilegible y la
+ * extension culpaba a un cambio de API.
+ * @param {string} raw
+ * @returns {{status: number, code: number|null, message: string}|null}
+ */
+export function rpcError(raw) {
+  const row = rpcRow(raw);
+  if (!row || row[2]) return null; // hay datos: no hubo rechazo
+  const detail = row[5];
+  if (!Array.isArray(detail)) return null;
+  const status = typeof detail[0] === 'number' ? detail[0] : 0;
+  const info = detail[2]?.[0]?.[1];
+  const code = typeof info?.[0] === 'number' ? info[0] : null;
+  if (!status && code === null) return null;
+  const message = typeof info?.[2] === 'string' ? info[2] : `gRPC ${status}`;
+  return { status, code, message };
 }
